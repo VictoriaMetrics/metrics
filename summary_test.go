@@ -192,3 +192,25 @@ func TestSummaryWindowLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryWindowStaleCallback(t *testing.T) {
+	const window = 43 * time.Hour
+	s := NewSet()
+	defer s.UnregisterAllMetrics()
+	s.NewSummaryExt("latency", window, []float64{0.5})
+	summariesLock.Lock()
+	old := summaries[window]
+	summariesLock.Unlock()
+	s.UnregisterMetric("latency")
+
+	sm := s.NewSummaryExt("latency", window, []float64{0.5})
+	before := sm.curr
+	// Simulate a callback that was waiting for summariesLock when Stop ran.
+	old.swap(window)
+	if old.timer.Stop() {
+		t.Fatal("stale callback restarted the retired timer")
+	}
+	if sm.curr != before {
+		t.Fatal("stale callback rotated the new summary")
+	}
+}
