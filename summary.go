@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -219,52 +220,61 @@ func addTag(name, tag string) string {
 	return fmt.Sprintf("%s,%s}", name, tag)
 }
 
+type summaryWindow struct {
+	items []*Summary
+	timer *time.Timer
+}
+
 func registerSummaryLocked(sm *Summary) {
 	window := sm.window
 	summariesLock.Lock()
-	summaries[window] = append(summaries[window], sm)
-	if len(summaries[window]) == 1 {
-		go summariesSwapCron(window)
+	group := summaries[window]
+	if group == nil {
+		group = &summaryWindow{}
+		summaries[window] = group
+		group.timer = time.AfterFunc(window/2, func() { group.swap(window) })
 	}
+	group.items = append(group.items, sm)
 	summariesLock.Unlock()
 }
 
 func unregisterSummary(sm *Summary) {
 	window := sm.window
 	summariesLock.Lock()
-	sms := summaries[window]
-	found := false
-	for i, xsm := range sms {
-		if xsm == sm {
-			sms = append(sms[:i], sms[i+1:]...)
-			found = true
-			break
+	defer summariesLock.Unlock()
+	group := summaries[window]
+	if group != nil {
+		if i := slices.Index(group.items, sm); i >= 0 {
+			group.items = slices.Delete(group.items, i, i+1)
+			if len(group.items) == 0 {
+				group.timer.Stop()
+				delete(summaries, window)
+			}
+			return
 		}
 	}
-	if !found {
-		panic(fmt.Errorf("BUG: cannot find registered summary %p", sm))
-	}
-	summaries[window] = sms
-	summariesLock.Unlock()
+	panic(fmt.Errorf("BUG: cannot find registered summary %p", sm))
 }
 
-func summariesSwapCron(window time.Duration) {
-	for {
-		time.Sleep(window / 2)
-		summariesLock.Lock()
-		for _, sm := range summaries[window] {
-			sm.mu.Lock()
-			tmp := sm.curr
-			sm.curr = sm.next
-			sm.next = tmp
-			sm.next.Reset()
-			sm.mu.Unlock()
-		}
-		summariesLock.Unlock()
+func (group *summaryWindow) swap(window time.Duration) {
+	summariesLock.Lock()
+	defer summariesLock.Unlock()
+	// Stop may have raced with this callback while a new group reused the same window.
+	if summaries[window] != group {
+		return
 	}
+	for _, sm := range group.items {
+		sm.mu.Lock()
+		tmp := sm.curr
+		sm.curr = sm.next
+		sm.next = tmp
+		sm.next.Reset()
+		sm.mu.Unlock()
+	}
+	group.timer.Reset(window / 2)
 }
 
 var (
-	summaries     = map[time.Duration][]*Summary{}
+	summaries     = map[time.Duration]*summaryWindow{}
 	summariesLock sync.Mutex
 )
