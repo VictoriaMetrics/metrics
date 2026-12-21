@@ -167,3 +167,28 @@ func testGetOrCreateSummary(name string) error {
 	}
 	return nil
 }
+
+func TestSummaryWindowLifecycle(t *testing.T) {
+	const window = 37 * time.Hour
+	registered := func() bool {
+		summariesLock.Lock()
+		defer summariesLock.Unlock()
+		_, ok := summaries[window]
+		return ok
+	}
+	a, b := NewSet(), NewSet()
+	defer a.UnregisterAllMetrics()
+	defer b.UnregisterAllMetrics()
+	for range 2 {
+		a.NewSummaryExt("latency", window, []float64{0.5})
+		b.NewSummaryExt("latency", window, []float64{0.5})
+		a.UnregisterMetric("latency")
+		if !registered() {
+			t.Fatal("removed the window while another set was using it")
+		}
+		b.UnregisterAllMetrics()
+		if registered() {
+			t.Fatal("retained the window after its last summary was removed")
+		}
+	}
+}
