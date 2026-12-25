@@ -133,9 +133,9 @@ func WritePrometheus(w io.Writer, exposeProcessMetrics bool) {
 //
 //   - process_resident_memory_peak_bytes - the maximum RSS memory usage
 //
-//   - process_resident_memory_anon_bytes - RSS for memory-mapped files
+//   - process_resident_memory_anon_bytes - RSS for memory allocated by the process
 //
-//   - process_resident_memory_file_bytes - RSS for memory allocated by the process
+//   - process_resident_memory_file_bytes - RSS for memory-mapped files
 //
 //   - process_resident_memory_shared_bytes - RSS for memory shared between multiple processes
 //
