@@ -169,7 +169,7 @@ func newPrometheusHistogram(upperBounds []float64) *PrometheusHistogram {
 		upperBounds = upperBounds[:last] // ignore +Inf bucket as it is covered anyways
 	}
 	h := PrometheusHistogram{
-		upperBounds: upperBounds,
+		upperBounds: append([]float64(nil), upperBounds...),
 		buckets:     make([]uint64, len(upperBounds)),
 	}
 

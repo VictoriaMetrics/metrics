@@ -248,3 +248,38 @@ func testGetOrCreatePrometheusHistogram(name string) error {
 	}
 	return nil
 }
+
+func TestPrometheusHistogramCopiesUpperBounds(t *testing.T) {
+	for _, create := range []struct {
+		name string
+		f    func(*Set, string, []float64) *PrometheusHistogram
+	}{
+		{"New", (*Set).NewPrometheusHistogramExt},
+		{"GetOrCreate", (*Set).GetOrCreatePrometheusHistogramExt},
+	} {
+		for _, includeInf := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/inf=%t", create.name, includeInf), func(t *testing.T) {
+				s := NewSet()
+				bounds := []float64{1, 2}
+				if includeInf {
+					bounds = append(bounds, math.Inf(1))
+				}
+				h := create.f(s, "test_histogram", bounds)
+				h.Update(1.5)
+				bounds[0], bounds[1] = 3, 4
+				h.Update(0.5)
+				var buf bytes.Buffer
+				s.WritePrometheus(&buf)
+				const want = `test_histogram_bucket{le="1"} 1
+test_histogram_bucket{le="2"} 2
+test_histogram_bucket{le="+Inf"} 2
+test_histogram_sum 2
+test_histogram_count 2
+`
+				if got := buf.String(); got != want {
+					t.Fatalf("unexpected histogram:\n%s\nwant:\n%s", got, want)
+				}
+			})
+		}
+	}
+}
